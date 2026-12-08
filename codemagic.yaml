@@ -1,4 +1,85 @@
 workflows:
+  android-release:
+    name: Drivio Android Release
+    instance_type: linux_x2
+    max_build_duration: 60
+
+    environment:
+      # Upload keystore added in Codemagic: Team settings -> Code signing
+      # identities -> Android keystores, with this reference name.
+      android_signing:
+        - drivio_upload
+      flutter: stable
+      java: 17
+
+      groups:
+        - "drivio secrets"
+
+    scripts:
+      - name: Validate release configuration
+        script: |
+          set -euo pipefail
+          : "${GOOGLE_MAPS_API_KEY:?Missing GOOGLE_MAPS_API_KEY in variable group 'drivio secrets'}"
+          : "${GOOGLE_SERVICES_JSON:?Missing GOOGLE_SERVICES_JSON (base64 of android/app/google-services.json) in variable group 'drivio secrets'}"
+          : "${FIREBASE_ANDROID_API_KEY:?Missing FIREBASE_ANDROID_API_KEY in variable group 'drivio secrets'}"
+          : "${FIREBASE_ANDROID_APP_ID:?Missing FIREBASE_ANDROID_APP_ID in variable group 'drivio secrets'}"
+          : "${FIREBASE_MESSAGING_SENDER_ID:?Missing FIREBASE_MESSAGING_SENDER_ID in variable group 'drivio secrets'}"
+          : "${FIREBASE_PROJECT_ID:?Missing FIREBASE_PROJECT_ID in variable group 'drivio secrets'}"
+          : "${FIREBASE_STORAGE_BUCKET:?Missing FIREBASE_STORAGE_BUCKET in variable group 'drivio secrets'}"
+          : "${REVENUECAT_ANDROID_API_KEY:?Missing REVENUECAT_ANDROID_API_KEY in variable group 'drivio secrets'}"
+          : "${ADMIN_EMAILS:?Missing ADMIN_EMAILS in variable group 'drivio secrets'}"
+          : "${CONTACT_EMAIL:?Missing CONTACT_EMAIL in variable group 'drivio secrets'}"
+
+      - name: Create Android Firebase and signing configuration
+        script: |
+          set -euo pipefail
+          echo "$GOOGLE_SERVICES_JSON" | base64 --decode > android/app/google-services.json
+          grep -q '"package_name": "pl.drivio.app"' android/app/google-services.json
+          cat > android/key.properties <<EOF
+          storePassword=$CM_KEYSTORE_PASSWORD
+          keyPassword=$CM_KEY_PASSWORD
+          keyAlias=$CM_KEY_ALIAS
+          storeFile=$CM_KEYSTORE_PATH
+          EOF
+
+      - name: Get Flutter packages
+        script: |
+          # Release config comes from --dart-define; .env only has to exist
+          # as a bundled asset, and flutter_dotenv rejects an empty file.
+          echo "# Values are passed with --dart-define" > .env
+          flutter pub get
+
+      - name: Analyze Flutter project
+        script: flutter analyze --no-fatal-warnings --no-fatal-infos --no-pub
+
+      - name: Run Flutter tests
+        script: flutter test --no-pub
+
+      - name: Build signed app bundle
+        script: |
+          set -euo pipefail
+          export ORG_GRADLE_PROJECT_GOOGLE_MAPS_API_KEY="$GOOGLE_MAPS_API_KEY"
+          if [ -n "${ADMOB_ANDROID_APP_ID:-}" ]; then
+            export ORG_GRADLE_PROJECT_ADMOB_ANDROID_APP_ID="$ADMOB_ANDROID_APP_ID"
+          fi
+          BUILD_ARGUMENTS=(
+            --release
+            "--build-number=$BUILD_NUMBER"
+            "--dart-define=FIREBASE_ANDROID_API_KEY=$FIREBASE_ANDROID_API_KEY"
+            "--dart-define=FIREBASE_ANDROID_APP_ID=$FIREBASE_ANDROID_APP_ID"
+            "--dart-define=FIREBASE_MESSAGING_SENDER_ID=$FIREBASE_MESSAGING_SENDER_ID"
+            "--dart-define=FIREBASE_PROJECT_ID=$FIREBASE_PROJECT_ID"
+            "--dart-define=FIREBASE_STORAGE_BUCKET=$FIREBASE_STORAGE_BUCKET"
+            "--dart-define=REVENUECAT_ANDROID_API_KEY=$REVENUECAT_ANDROID_API_KEY"
+            "--dart-define=ADMIN_EMAILS=$ADMIN_EMAILS"
+            "--dart-define=CONTACT_EMAIL=$CONTACT_EMAIL"
+            "--dart-define=EXPO_PUBLIC_ADMOB_DEBUG_GEOGRAPHY=${EXPO_PUBLIC_ADMOB_DEBUG_GEOGRAPHY:-DISABLED}"
+          )
+          flutter build appbundle "${BUILD_ARGUMENTS[@]}"
+
+    artifacts:
+      - build/app/outputs/bundle/release/*.aab
+
   ios-release:
     name: Drivio iOS Release
     instance_type: mac_mini_m2

@@ -1,3 +1,5 @@
+import java.util.Properties
+
 plugins {
     id("com.android.application")
     id("kotlin-android")
@@ -21,8 +23,15 @@ val localEnv = rootProject.file("../.env")
     ?.toMap()
     .orEmpty()
 
+// Release signing: android/key.properties (gitignored) points at the upload keystore.
+val keystoreProperties = Properties()
+val keystorePropertiesFile = rootProject.file("key.properties")
+if (keystorePropertiesFile.exists()) {
+    keystorePropertiesFile.inputStream().use { keystoreProperties.load(it) }
+}
+
 android {
-    namespace = "com.drivio.app"
+    namespace = "pl.drivio.app"
     compileSdk = flutter.compileSdkVersion
     ndkVersion = flutter.ndkVersion
 
@@ -36,7 +45,7 @@ android {
     }
 
     defaultConfig {
-        applicationId = "com.drivio.app"
+        applicationId = "pl.drivio.app"
         manifestPlaceholders["googleMapsApiKey"] =
             (project.findProperty("GOOGLE_MAPS_API_KEY") as String?)
                 ?: localEnv["GOOGLE_MAPS_API_KEY"]
@@ -52,11 +61,27 @@ android {
         versionName = flutter.versionName
     }
 
+    signingConfigs {
+        if (keystorePropertiesFile.exists()) {
+            create("release") {
+                keyAlias = keystoreProperties["keyAlias"] as String
+                keyPassword = keystoreProperties["keyPassword"] as String
+                storeFile = file(keystoreProperties["storeFile"] as String)
+                storePassword = keystoreProperties["storePassword"] as String
+            }
+        }
+    }
+
     buildTypes {
         release {
-            // TODO: Add your own signing config for the release build.
-            // Signing with the debug keys for now, so `flutter run --release` works.
-            signingConfig = signingConfigs.getByName("debug")
+            // Without android/key.properties the release build falls back to
+            // debug keys so `flutter run --release` still works locally.
+            // Google Play rejects debug-signed bundles.
+            signingConfig = if (keystorePropertiesFile.exists()) {
+                signingConfigs.getByName("release")
+            } else {
+                signingConfigs.getByName("debug")
+            }
         }
     }
 }

@@ -1,4 +1,4 @@
-package com.drivio.app
+package pl.drivio.app
 
 import io.flutter.embedding.android.FlutterActivity
 

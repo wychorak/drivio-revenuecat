@@ -9,6 +9,10 @@ import 'analytics_service.dart';
 class AuthService {
   static const _iosGoogleClientId =
       '154834085926-sl7gdikb90m9p8gic56ru6btqpskdrk2.apps.googleusercontent.com';
+  // Web OAuth client (type 3) from Firebase. Android needs it as
+  // serverClientId to receive an ID token for Firebase Auth.
+  static const _webGoogleClientId =
+      '154834085926-nh5dgt1kk68fil8t6qufjb3a7olgqqaf.apps.googleusercontent.com';
 
   final FirebaseAuth _auth = FirebaseAuth.instance;
   final FirebaseFirestore _firestore = FirebaseFirestore.instance;
@@ -100,6 +104,7 @@ class AuthService {
         defaultTargetPlatform == TargetPlatform.macOS;
     await GoogleSignIn.instance.initialize(
       clientId: useIosClientId ? _iosGoogleClientId : null,
+      serverClientId: useIosClientId ? null : _webGoogleClientId,
     );
     _googleInitialized = true;
   }
