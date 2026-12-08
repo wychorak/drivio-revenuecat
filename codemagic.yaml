@@ -36,8 +36,35 @@ workflows:
       - name: Create Android Firebase and signing configuration
         script: |
           set -euo pipefail
-          echo "$GOOGLE_SERVICES_JSON" | base64 --decode > android/app/google-services.json
-          grep -q '"package_name": "pl.drivio.app"' android/app/google-services.json
+          # Accepts GOOGLE_SERVICES_JSON as base64 (whitespace ignored) or raw
+          # JSON, and says which part is wrong instead of failing silently.
+          python3 - <<'PY'
+          import base64, binascii, json, os, sys
+          raw = os.environ["GOOGLE_SERVICES_JSON"].strip()
+          if raw.startswith("{"):
+              text = raw
+          else:
+              try:
+                  text = base64.b64decode("".join(raw.split()), validate=True).decode("utf-8")
+              except (binascii.Error, UnicodeDecodeError) as error:
+                  sys.exit(f"GOOGLE_SERVICES_JSON is not valid base64 ({error}); paste the whole value again")
+          try:
+              data = json.loads(text)
+          except json.JSONDecodeError as error:
+              sys.exit(f"GOOGLE_SERVICES_JSON does not decode to valid JSON ({error}); the value is probably cut off")
+          packages = [c["client_info"]["android_client_info"]["package_name"] for c in data.get("client", [])]
+          if "pl.drivio.app" not in packages:
+              sys.exit(f"google-services.json has no client for pl.drivio.app (found: {packages})")
+          with open("android/app/google-services.json", "w", encoding="utf-8") as handle:
+              handle.write(text)
+          print(f"google-services.json written (packages: {packages})")
+          PY
+          for name in CM_KEYSTORE_PATH CM_KEYSTORE_PASSWORD CM_KEY_ALIAS CM_KEY_PASSWORD; do
+            if [ -z "${!name:-}" ]; then
+              echo "Missing $name: add the upload keystore in Codemagic (Android keystores) with reference name drivio_upload" >&2
+              exit 1
+            fi
+          done
           cat > android/key.properties <<EOF
           storePassword=$CM_KEYSTORE_PASSWORD
           keyPassword=$CM_KEY_PASSWORD
