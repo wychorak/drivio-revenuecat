@@ -9,7 +9,10 @@ workflows:
       # identities -> Android keystores, with this reference name.
       android_signing:
         - drivio_upload
-      flutter: stable
+      # Pinned to the Flutter version the project is developed with. Newer
+      # stable releases require Gradle 9.3.1+, while android/ uses Gradle 8.14
+      # with AGP 8.11.
+      flutter: "3.41.4"
       java: 17
       # Same pinned macOS image as ios-release: the default/newest images can
       # sit queued ("waiting") when their machine pool is overloaded.
